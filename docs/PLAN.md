@@ -2,6 +2,31 @@
 
 **Status:** plan only, nothing built yet · **Written:** Dec 18, 2026 (v2 harness pivot added the same day) · **Build window:** Dec 19, 2026 to Jan 1, 2027, with Jan 2–3 as buffer before the application deadline
 
+> **v3 draft (Dec 18, 3 PM), pending Zaki's pick:** Zaki wants to keep Skill A/B testing and asked for "a Skills generator that uses a harness, so for any use case I have my own way of building a Skill with a specifically created harness." The proposed answer is **Forge**, below. Sections 0–10 stay as background: the CRM cleanup agent becomes Forge's first worked example, and the harness components from section 0.3 become the menu Forge picks from.
+
+## Forge: describe a use case, get a Skill that ships with its own harness and proof that it works
+
+**Input:** a use-case brief (a few paragraphs plus optional sample data), for example "dedupe our CRM contacts without breaking open deals."
+
+**What Forge generates, in order:**
+1. **Environment.** In-process MCP tools that fake the systems the use case touches (a CRM table, an outbox), a seeded synthetic dataset with hidden labels, and **deterministic graders** that score the final state. Each task also gets an oracle solution that must pass and an anti-oracle that must fail, so a broken grader is caught before any trial runs.
+2. **Task suite.** Train and held-out tasks, plus **near-miss prompts** that share words with the use case but should not trigger the Skill.
+3. **Hidden requirements interview.** Forge runs the example-based discovery loop from section 4.2 against the person who owns the use case (or a simulated one in evals), so the Skill encodes the org's real rules, not generic advice.
+4. **Candidate Skills** (2–3 designs, for example "method" vs. "checklist" vs. "rules as code").
+5. **Harness config per Skill.** Picked from the section 0.3 menu: which tools, which hooks (an approval gate for writes, a verifier pass), what context shaping. The Skill and its harness ship together as one package.
+6. **Trials.** No Skill vs. **placebo Skill** vs. each candidate, k repeated runs, held-out tasks, pass^k and Wilson intervals, natural vs. forced triggering. This is the Placebo runner, shared.
+7. **Report card** shipped with the winner: content effect, trigger rate, false triggers, cost per success, and the failures.
+
+**How it differs from Anthropic's [skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator)** (read Dec 18): skill-creator runs with-Skill vs. without-Skill subagents on prompts you write, grades with an LLM against assertions, and optimizes the description for triggering. It does not generate tools or data, has no state-based graders, no placebo arm, no held-out task split for content, and the Skill ships alone without a harness. Forge borrows its iteration loop, its description optimizer idea and its eval viewer layout.
+
+**Split with Placebo (recommended option):** Placebo stays the GTM study and owns the trial runner and stats. Forge (this repo) owns generation: environment, graders, tasks, discovery, candidate Skills and harness configs. Forge calls Placebo's runner, so the code is written once.
+
+**Two-week shape:** Days 1–5 build the CRM example by hand (sections 4–6), which is the reference Forge must reproduce. Days 6–10 build Forge's generators and check that, given only the CRM brief, it produces an environment and graders that agree with the hand-built ones on the oracle tasks. Days 11–13 run Forge on a second, unseen use case (Zaki picks: a GTM one from Placebo, or a non-sales one) to show it generalizes. Day 14 demo and memo.
+
+**Resume bullet (draft):** "Built Forge, a Claude Agent SDK tool that turns a use-case brief into a Claude Skill packaged with its own harness (mock MCP tools, state-based graders, approval hooks) and a placebo-controlled report card; on 2 use cases, Forge's Skills beat no-Skill and placebo by X and Y points on held-out tasks."
+
+---
+
 > **v2, pending Zaki's pick:** Zaki wants the project to be about harness engineering. Section 0 is the proposed pivot: the CRM cleanup agent stays as the use case, and the **harness becomes the thing under study**. Sections 1–10 below are the v1 plan; in v2 they describe the *full harness* and the eval cases the study reuses. Section 0.7 lists what changes in them.
 
 ## 0. v2: which parts of an agent harness are load-bearing, and do they survive model upgrades?
