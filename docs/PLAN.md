@@ -2,7 +2,7 @@
 
 **Status:** plan only, nothing built yet · **Written:** Dec 18, 2026 (v2 harness pivot added the same day) · **Build window:** Dec 19, 2026 to Jan 1, 2027, with Jan 2–3 as buffer before the application deadline
 
-> **v3 draft (Dec 18, 3 PM), pending Zaki's pick:** Zaki wants to keep Skill A/B testing and asked for "a Skills generator that uses a harness, so for any use case I have my own way of building a Skill with a specifically created harness." The proposed answer is **Forge**, below. Sections 0–10 stay as background: the CRM cleanup agent becomes Forge's first worked example, and the harness components from section 0.3 become the menu Forge picks from.
+> **v3 (Dec 18, 3 PM), current direction:** Zaki wants to keep Skill A/B testing and asked for "a Skills generator that uses a harness, so for any use case I have my own way of building a Skill with a specifically created harness." The proposed answer is **Forge**, below. Sections 0–10 stay as background: the CRM cleanup agent becomes Forge's first worked example, and the harness components from section 0.3 become the menu Forge picks from.
 
 ## Forge: describe a use case, get a Skill that ships with its own harness and proof that it works
 
@@ -19,7 +19,9 @@
 
 **How it differs from Anthropic's [skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator)** (read Dec 18): skill-creator runs with-Skill vs. without-Skill subagents on prompts you write, grades with an LLM against assertions, and optimizes the description for triggering. It does not generate tools or data, has no state-based graders, no placebo arm, no held-out task split for content, and the Skill ships alone without a harness. Forge borrows its iteration loop, its description optimizer idea and its eval viewer layout.
 
-**Split with Placebo (recommended option):** Placebo stays the GTM study and owns the trial runner and stats. Forge (this repo) owns generation: environment, graders, tasks, discovery, candidate Skills and harness configs. Forge calls Placebo's runner, so the code is written once.
+**Trials Forge runs on every Skill it builds:** no Skill, placebo Skill (same name style and length, task-irrelevant body), each candidate Skill in natural triggering, and each candidate force-loaded. That splits a Skill's effect into content effect (forced minus placebo), trigger loss (forced minus natural) and context effect (placebo minus no Skill), with paired bootstrap intervals. Each candidate also runs with and without its generated harness, so the report shows how much of the gain came from the Skill and how much from the harness.
+
+**Forge tests its own Skills (Zaki, Dec 18):** the trial runner lives in this repo, so Forge is self-contained: generate, test, ship. It runs the arms above with the same model, workspace and prompt, one fresh workspace per trial with only that arm's Skills on disk, and records every model call so re-scoring is free. Placebo's GTM study overlaps with this runner; whether Placebo stays separate, becomes Forge's GTM example, or folds in is an open decision for Zaki.
 
 **Two-week shape:** Days 1–5 build the CRM example by hand (sections 4–6), which is the reference Forge must reproduce. Days 6–10 build Forge's generators and check that, given only the CRM brief, it produces an environment and graders that agree with the hand-built ones on the oracle tasks. Days 11–13 run Forge on a second, unseen use case (Zaki picks: a GTM one from Placebo, or a non-sales one) to show it generalizes. Day 14 demo and memo.
 
