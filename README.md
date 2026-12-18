@@ -1,143 +1,71 @@
-# Merge
+# Forge
 
-**A Claude agent that cleans up duplicate CRM contacts by discovering your merge rules from examples, previewing every change, and undoing a single bad merge without losing the work that came after it.**
+**Tell it the job. It builds Claude a Skill for that job, builds a place to practice it, and proves whether the Skill actually helps.**
 
-Deduplicating a CRM sounds mechanical until you try it. Two "Jon Smith" records at the same company might be one person or two. A merged contact might already have triggered an email. The rules people actually follow ("never merge across regions", "the record with the open deal wins") usually live in someone's head, not in a spec. Merge is built around that reality: it surfaces hidden requirements before it acts, executes with a full event log, and can roll back precisely when it gets something wrong.
+Everyone is writing Claude Skills right now. Almost nobody can tell you if theirs works.
 
-> All data used in this project is synthetic. No real customer or contact data is included.
+The usual test goes like this. You write a Skill, try it on a few prompts, read the answers, and decide it looks better. Maybe it is. Or maybe Claude would have done just as well without it, and the Skill only made the prompt longer. Maybe it never even loaded when it should have. You can't tell by reading a handful of answers, and neither can the team you hand it to.
 
----
+Forge is my answer to that. You describe a use case in a few paragraphs, and Forge does the rest. It builds a small fake world where the job can be done safely, with pretend tools, made-up data and an answer key. It drafts a few different Skills for the job, plus the setup each one needs to run well (which tools Claude gets, what it has to check before it changes anything, when it has to ask a person). Then it runs a fair test, and you get back the Skill that won along with a report card that shows the evidence.
+
+## Where this came from
+
+I spent the fall as a founder's associate at a startup, building their outreach CRM. Part of that job was merging 702 rows from 9 different spreadsheets into one clean list of 289 people and 234 companies. The matching was the easy part. The hard part was every rule nobody had written down. A partner who was also a buyer had to stay both. A person who changed jobs was not a duplicate. Someone already halfway through an email sequence could not be touched.
+
+An AI that guessed at those rules would have done real damage. And when I looked at the AI dedupe tools out there, each one used the same fixed rule for every company, and none of them could take a bad merge back.
+
+So the first job Forge learns is that one. Clean up duplicate CRM contacts without breaking anything a sales team depends on.
 
 ## How it works
 
-```
- Admin request          Policy discovery           Rule + tests            Sandbox preview          Execute + log            Rewind
- "dedupe contacts" ──▶  Claude proposes 2-3   ──▶  Admin's answers    ──▶  "412 merges,       ──▶  Every change is    ──▶  Undo one merge,
-                        competing policies;        become a written        9 exceptions"           recorded with           keep later valid
-                        code finds real pairs      rule + regression                               before/after values     edits, propose fixes
-                        where they disagree        tests (a Claude Skill)                          and dependencies        for what can't be undone
-```
+You start by writing a short brief. Something like "dedupe our CRM contacts, and never lose an open deal."
 
-### 1. Example-based policy discovery
-When an admin asks to dedupe contacts, the agent does not guess a single merge policy. Claude drafts two or three competing policies (for example: *match on email only*, *match on name + company domain*, *match on name + phone, prefer most recently active record*). Deterministic code then runs every policy over the real dataset and finds the **specific record pairs where the policies disagree**.
+Forge turns that brief into a practice world. For the CRM job, that means about ten thousand fake contacts pulled from nine messy fake sources, with the kinds of duplicates real teams have, like work and personal emails, job changes, shared inboxes and the same person on two lists. Every record secretly knows its right answer, so Forge can grade the final state of the database instead of asking another AI whether the work looked good.
 
-Instead of abstract questions ("how should we handle conflicts?"), the admin sees concrete cases and picks an outcome for each:
+Next it finds out what you actually want. Instead of asking vague questions, Forge has Claude draft two or three different cleanup rules and runs all of them on the data. Wherever they disagree, it pulls out the real records and shows them to you. Same email, different owners, a $140K deal on one of them. Keep A, keep B, keep both, or escalate? About five answers like that usually cover it, and each one becomes a test the final Skill has to pass.
 
-- **Keep A**
-- **Keep B**
-- **Keep both** (not a duplicate)
-- **Escalate** (needs a human owner)
+Then it writes a few competing Skills, each with its own harness. One might hand the decisions to a small rules file and let Claude handle only the odd cases. Another might have Claude decide everything but force a preview and an approval before anything gets written. The harness is the part people tend to skip, and it's often where the real gains are.
 
-### 2. Rules packaged as a Claude Skill
-The admin's answers are compiled into a written merge rule plus a set of regression tests, and packaged as a [Claude Agent Skill](https://docs.anthropic.com/en/docs/agents-and-tools/agent-skills). The next cleanup run loads the Skill, so decisions are made once and reused consistently, and any change to the rule has to keep the regression tests passing.
+Finally it runs the trial. Every Skill is tested against no Skill at all, and against a placebo Skill that looks the same and is the same length but gives useless advice. That last comparison matters. If a Skill can't beat a placebo, all it's doing is taking up space. Every task is run several times, on tasks Forge never used while building, so a lucky run can't win.
 
-### 3. Sandbox preview
-Before touching the database, the agent runs the full plan in a sandbox copy and reports a summary such as *"412 merges, 9 exceptions"*, with a drill-down into each exception and the rule that triggered it.
+What you get back is the winning Skill, its harness, and a report card that says how much better it did, how often it loaded when it should have, how often it loaded when it shouldn't have, what it cost, and where it still fails.
 
-### 4. Execution with an event log
-Approved changes are applied as a sequence of events. Each event records:
+## The undo button
 
-- the records involved and the field-level **before/after values**
-- **dependencies** (which later events read or modified the same records)
-- **external side effects** (for example, an email sent to the merged contact, a task reassigned)
+Agents that change real data need a way to take things back, so the CRM harness keeps a log of every change it makes, with the value before and after.
 
-### 5. Rewind
-If one merge turns out to be wrong, the agent can **selectively undo that single merge** while preserving later, valid edits that touched the same records. It walks the dependency graph to determine what can be cleanly reverted, what must be replayed, and what conflicts need a human decision.
+If one merge turns out to be wrong, you can undo just that one, even if fifty other changes came after it and a sales rep has edited the record since. Forge puts the record back, keeps the rep's later edit, and moves any deals or tasks back where they belong. For things that can't be undone, like an email that already went out, it tells you so and drafts a fix instead of pretending.
 
-For effects that cannot be undone (an email that was already sent), the agent proposes a **corrective action** instead, such as a follow-up task, a note on the contact, or a draft correction message for review.
-
----
-
-## Architecture
-
-| Layer | Technology | Responsibility |
-|---|---|---|
-| Agent | Claude Agent SDK | Conversation with the admin, policy drafting, tool use, rewind planning |
-| Rules | Claude Agent Skills | Learned merge rule + regression tests, loaded on each run |
-| API | FastAPI | Sandbox runs, execution, event log, rewind endpoints |
-| Storage | Postgres (SQLite for local dev) | CRM records, event log, dependency graph |
-| UI | Next.js | Disagreement review, preview diff, event timeline, rewind controls |
-| Tests | Pytest | Rule regression tests, rewind correctness, eval harness |
+## What's in the repo
 
 ```
-merge/
-├── agent/        # Agent SDK loop, tools, prompts
-├── skills/       # Generated merge-rule Skills (rule + tests)
-├── api/          # FastAPI service: sandbox, execute, events, rewind
-├── db/           # Schema, migrations, synthetic data generator
-├── web/          # Next.js admin UI
-├── eval/         # Held-out cases, answer keys, scoring
-└── tests/        # Pytest suite
+Merge/
+├── forge/
+│   ├── brief/       the use case, written in plain words
+│   ├── world/       the fake data, pretend tools and answer key
+│   ├── discover/    finds where cleanup rules disagree and asks you
+│   ├── skills/      the candidate Skills and their harnesses
+│   ├── trials/      the fair test and the report cards
+│   └── agent/       the Claude Agent SDK loop, tools and hooks
+├── web/             the screens you click through
+└── docs/            the design notes
 ```
 
----
+The agent runs on the Claude Agent SDK with Python. The screens are Next.js, and the data lives in SQLite while building and Postgres for the demo. The design notes, including the projects I studied first, are in [docs/PLAN.md](docs/PLAN.md). Each folder has its own short README.
 
-## Evaluation
-
-The eval measures whether discovering requirements from examples beats acting immediately or asking ordinary clarifying questions.
-
-**Dataset:** about 100 held-out synthetic cases across five categories:
-
-| Category | What it tests |
-|---|---|
-| Clear duplicates | Baseline: obvious merges should just happen |
-| Ambiguous identities | Same name, different person (or vice versa) |
-| Conflicting rules | Policies that disagree on the right survivor |
-| Incomplete records | Missing email/phone/company fields |
-| Must-escalate | Cases that should never be merged automatically |
-
-**Conditions compared (same model, same cases):**
-
-1. **Immediate execution:** the agent picks a policy and runs it
-2. **Ordinary clarification:** the agent may ask free-form questions first
-3. **Example-based discovery:** the Merge workflow (disagreeing pairs, admin picks outcomes)
-
-**Scoring:** each run is scored on the **final database state** against an answer key, not on the transcript.
-
-**Metrics:**
-
-- Hidden requirements found
-- False merges
-- Questions asked of the admin
-- Cost per successful cleanup
-- Unrelated changes lost on rewind
-
-### Results
-
-| Condition | Hidden reqs found | False merges | Questions asked | Cost / success | Changes lost on rewind |
-|---|---|---|---|---|---|
-| Immediate execution | | | | | |
-| Ordinary clarification | | | | | |
-| Example-based discovery | | | | | |
-
----
-
-## Quickstart
+## Setup
 
 ```bash
-git clone https://github.com/zaki-m-khan/merge.git
-cd merge
-
-# Backend
+git clone https://github.com/zaki-m-khan/Merge.git
+cd Merge
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=...
-python db/seed.py            # generate synthetic CRM data
-uvicorn api.main:app --reload
-
-# Frontend
-cd web && npm install && npm run dev
-
-# Tests and eval
-pytest
-python eval/run.py
+ant auth login    # or set ANTHROPIC_API_KEY
 ```
 
----
+## A note on data
 
-## Motivation
-
-This project comes from real go-to-market work: merging spreadsheets of contacts from events, outreach lists, and old exports into a single CRM. The hard part was never the string matching. It was the unwritten rules, the edge cases nobody thought to mention, and the fear of a merge you can't take back. Merge is an attempt to make an agent that handles that work the way a careful operator would.
+Every person, company and email address in this project is made up. Nothing comes from a real company or a real CRM.
 
 ## License
 
