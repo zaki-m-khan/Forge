@@ -1,6 +1,67 @@
 # Mergewise build plan
 
-**Status:** plan only, nothing built yet · **Written:** Dec 18, 2026 · **Build window:** Dec 19, 2026 to Jan 1, 2027, with Jan 2–3 as buffer before the application deadline
+**Status:** plan only, nothing built yet · **Written:** Dec 18, 2026 (v2 harness pivot added the same day) · **Build window:** Dec 19, 2026 to Jan 1, 2027, with Jan 2–3 as buffer before the application deadline
+
+> **v2, pending Zaki's pick:** Zaki wants the project to be about harness engineering. Section 0 is the proposed pivot: the CRM cleanup agent stays as the use case, and the **harness becomes the thing under study**. Sections 1–10 below are the v1 plan; in v2 they describe the *full harness* and the eval cases the study reuses. Section 0.7 lists what changes in them.
+
+## 0. v2: which parts of an agent harness are load-bearing, and do they survive model upgrades?
+
+### 0.1 The question
+
+A harness is everything around the model: the tools and how they return data, what goes into context, guard hooks, checks before acting, memory and recovery. Anthropic's [harness-design post](https://anthropic.com/engineering/harness-design-long-running-apps) reports that pieces become unnecessary as models improve (context resets dropped with Opus 4.5, sprints dropped with Opus 4.6) and advises removing one component at a time to find what is load-bearing. Nobody has published that exercise for an agent that **writes customer data**, where success alone is the wrong score because one false merge can cost a $140K deal.
+
+**Thesis to test:** harness parts that *supply missing information or authority* (asking the admin, approval gates, an event log) stay load-bearing on every model, while parts that *compensate for model weakness* (context shaping, a separate verifier pass, narrow tools) fade as the model gets stronger. If that holds, it is a practical rule for every Applied AI customer: "when you upgrade the model, here is what to delete, and here is what to never delete."
+
+### 0.2 How it differs from Placebo and from prior work
+
+| | Holds fixed | Varies | Scored on |
+|---|---|---|---|
+| **Placebo** (GTM agent, PR 1 in that repo) | Harness | Skills (bare / placebo / Anthropic / Zaki's) | Task success per Skill |
+| **Mergewise v2** | Skills, task, data | Harness components × model tier | State correctness **and** safety (false merges, unapproved writes, edits lost) **and** cost |
+| [HarnessFlow](https://arxiv.org/pdf/2611.06254), Meta-Harness, Scale's [HarnessOpt-Bench / VERO](https://www.alphaxiv.org/abs/2608.06301) | Model | Whole harness, searched automatically | Success on coding, QA, web and τ²-bench |
+
+The pair reads cleanly in an interview: "Placebo asks which Skills help. Mergewise asks which harness parts help, and on which model." The automatic optimizers search for a better harness; this study explains *why* each part matters and adds safety to the score, which none of them count. Both projects can share one synthetic CRM generator to save build days.
+
+### 0.3 The harness components (each one a config flag)
+
+| ID | Component | Type (thesis) | Off means |
+|---|---|---|---|
+| H0 | **Bare**: Agent SDK, one `sql` tool with read/write, one-line system prompt | baseline | — |
+| C1 | **Domain tools**: `list_candidates`, `merge_group`, `keep_both`, `escalate` instead of raw SQL | compensates | Agent writes SQL itself |
+| C2 | **Context shaping**: data profile up front; tools return compact diffs and top-k groups, never raw tables | compensates | Raw rows in context |
+| C3 | **Example-based discovery**: policies disagree → ~5 concrete questions to the admin | supplies information | No questions (or free-text only, as a sub-variant) |
+| C4 | **Policy as code + Skill**: answers compiled to `policy.py` + tests; Claude handles only escalations | supplies information (persists it) | Claude decides each group itself |
+| C5 | **Preview + approval gate**: PreToolUse hook blocks writes without an approved plan | supplies authority | Writes go straight through |
+| C6 | **Separate verifier**: a second pass checks the plan against tests and invariants before execution (Anthropic's generator/evaluator split) | compensates | No check |
+| C7 | **Event log + idempotency + Rewind** | recovery | Writes are untracked; retries can double-apply |
+
+### 0.4 Experiments
+
+1. **Add-one ladder:** H0 → +C1 → +C2 → … → full, on the 100 discovery cases from section 6.1 (or a 40-case subset on the expensive model).
+2. **Leave-one-out:** full harness minus each component, same cases. A component is **load-bearing** on a model if removing it drops the score or raises false merges beyond the 95% interval.
+3. **Three model tiers:** Claude Haiku 5.5, Sonnet 5.5 and Opus 5.5, same everything else. Effort is set explicitly and recorded.
+4. **Faults:** the UndoBench-style lost-acknowledgement runs from section 6.2, with and without C7.
+
+### 0.5 What gets reported
+
+- **Load-bearing matrix:** components × models, each cell the change in state score and false merges when that component is removed. This is the one chart people will remember.
+- **Cost–quality frontier:** each (model, harness) point by dollars per successful case vs. false merges. Expected headline shape: "Haiku with the full harness beats bare Opus on false merges at a fraction of the cost," to be confirmed or refuted.
+- **Minimum safe harness per model:** the smallest component set that stays under a false-merge threshold.
+- **Pre-registered hypotheses** (committed before the full run): (1) C3 and C5 are load-bearing on all three models; (2) C2 and C6 are load-bearing on Haiku but not on Opus; (3) C1's effect shrinks with model strength; (4) without C7, retries cause duplicate merges on every model.
+
+### 0.6 Budget sketch (the Day 7 pilot replaces this with measured numbers)
+
+Full grid (about 14 configs) × 40 cases × 2 trials on Haiku 5.5 and Sonnet 5.5, plus ladder endpoints and leave-one-out × 40 cases × 1 trial on Opus 5.5. Rough order: under $50 for Haiku, a few hundred dollars for Sonnet and Opus together. Every model call is recorded so re-scoring is free. If the budget is tight, drop to Haiku + Opus and 30 cases.
+
+### 0.7 What changes in the v1 sections below
+
+- **Section 4 (architecture):** every component is built behind a flag from day one (`harness.yaml`), and the eval runner takes a config name. The full v1 design is simply "all flags on".
+- **Section 6 (evals):** the 100 cases, simulated admin and state-based scorer are reused unchanged. The conditions "execute immediately / ordinary questions / example-based" become the C3 sub-variants inside the ladder.
+- **Section 7 (schedule):** Day 4 builds the flag system with the agent loop; Day 11 runs the ablation grid instead of the 3-way comparison; Days 12–13 build the load-bearing matrix and frontier charts and keep the UI to the Discovery and Rewind screens.
+- **Section 8 (demo):** 0:00–1:25 stays (that is the full harness working). The last 35 seconds show the matrix: "remove this part and Opus is fine; remove this one and every model breaks."
+- **Section 10 (resume bullet, v2 draft):** "Ran a harness ablation of a Claude Agent SDK CRM-cleanup agent across 7 components and 3 model tiers on 100 held-out cases; found that discovery and approval gates stayed load-bearing on every model while context shaping mattered only on smaller ones, letting Haiku with the full harness cut false merges X% vs. bare Opus at Y% of the cost."
+
+---
 
 Mergewise is a Claude agent that cleans up duplicate CRM contacts. It learns an org's unwritten merge rules from a handful of concrete examples, previews every change, and can undo one bad merge without losing the work done after it. This doc covers what already exists, how Mergewise differs from it, the architecture, the synthetic data, the evals, a day-by-day schedule, the demo, and the resume bullet.
 
