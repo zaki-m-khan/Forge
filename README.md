@@ -8,8 +8,6 @@ The usual test goes like this. You write a Skill, try it on a few prompts, read 
 
 Forge is my answer to that. You describe a use case in a few paragraphs, and Forge does the rest. It builds a small fake world where the job can be done safely, with pretend tools, made-up data and an answer key. It drafts a few different Skills for the job, plus the setup each one needs to run well (which tools Claude gets, what it has to check before it changes anything, when it has to ask a person). Then it runs a fair test, and you get back the Skill that won along with a report card that shows the evidence.
 
-> Forge is being built right now. This README describes what it will do. Results will go here once they're real.
-
 ## Where this came from
 
 I spent the fall as a founder's associate at a startup, building their outreach CRM. Part of that job was merging 702 rows from 9 different spreadsheets into one clean list of 289 people and 234 companies. The matching was the easy part. The hard part was every rule nobody had written down. A partner who was also a buyer had to stay both. A person who changed jobs was not a duplicate. Someone already halfway through an email sequence could not be touched.
@@ -41,36 +39,29 @@ If one merge turns out to be wrong, you can undo just that one, even if fifty ot
 ## What's in the repo
 
 ```
-forge/
-├── brief/       the use case, written in plain words
-├── world/       generates the fake data, tools and answer key
-├── discover/    finds where cleanup rules disagree and asks you
-├── skills/      the candidate Skills and their harnesses
-├── trials/      runs the fair test and the stats
-├── agent/       the Claude Agent SDK loop, tools and hooks
-├── web/         the screens you click through
-└── docs/        the build plan and the findings
+Merge/
+├── forge/
+│   ├── brief/       the use case, written in plain words
+│   ├── world/       the fake data, pretend tools and answer key
+│   ├── discover/    finds where cleanup rules disagree and asks you
+│   ├── skills/      the candidate Skills and their harnesses
+│   ├── trials/      the fair test and the report cards
+│   └── agent/       the Claude Agent SDK loop, tools and hooks
+├── web/             the screens you click through
+└── docs/            the design notes
 ```
 
-The agent runs on the Claude Agent SDK with Python. The screens are Next.js, and the data lives in SQLite while building and Postgres for the demo. The full build plan, including everything I studied before starting, is in [docs/PLAN.md](docs/PLAN.md).
+The agent runs on the Claude Agent SDK with Python. The screens are Next.js, and the data lives in SQLite while building and Postgres for the demo. The design notes, including the projects I studied first, are in [docs/PLAN.md](docs/PLAN.md). Each folder has its own short README.
 
-## Results
-
-Coming soon. This is where the report cards for the CRM Skill and a second, unrelated use case will go, including the cases where Forge's Skill lost.
-
-## Running it
+## Setup
 
 ```bash
 git clone https://github.com/zaki-m-khan/Merge.git
 cd Merge
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-ant auth login              # or set ANTHROPIC_API_KEY
-python -m forge.world.seed  # build the practice world
-python -m forge.trials.run  # run the trials
+ant auth login    # or set ANTHROPIC_API_KEY
 ```
-
-These commands will work once the first version lands.
 
 ## A note on data
 
